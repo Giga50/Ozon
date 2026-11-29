@@ -15,43 +15,37 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install UWP workload
+      - name: Install UWP components
         shell: pwsh
         run: |
           $vs = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
           $installer = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\setup.exe"
 
           if (!(Test-Path $installer)) {
-            throw "Visual Studio Installer not found: $installer"
+            throw "Visual Studio Installer not found"
           }
 
           if (!(Test-Path $vs)) {
-            throw "Visual Studio Enterprise not found: $vs"
+            throw "Visual Studio Enterprise not found"
           }
 
           $arguments = @(
-            "modify"
-            "--installPath"
-            "`"$vs`""
-            "--add"
-            "Microsoft.VisualStudio.Workload.Universal"
-            "--add"
-            "Microsoft.VisualStudio.Component.Windows10SDK.19041"
-            "--includeRecommended"
-            "--quiet"
+            "modify",
+            "--installPath", $vs,
+            "--add", "Microsoft.VisualStudio.Workload.Universal",
+            "--add", "Microsoft.VisualStudio.Component.Windows10SDK.19041",
+            "--includeRecommended",
+            "--quiet",
             "--norestart"
           )
 
-          $process = Start-Process `
-            -FilePath $installer `
-            -ArgumentList $arguments `
-            -Wait `
-            -PassThru
+          & $installer @arguments
 
-          Write-Host "Installer exit code: $($process.ExitCode)"
+          $code = $LASTEXITCODE
+          Write-Host "Installer exit code: $code"
 
-          if ($process.ExitCode -ne 0 -and $process.ExitCode -ne 3010) {
-            throw "UWP installation failed with code $($process.ExitCode)"
+          if ($code -ne 0 -and $code -ne 3010) {
+            throw "UWP installation failed with code $code"
           }
 
       - name: Setup MSBuild
@@ -63,7 +57,7 @@ jobs:
           $sdk = "C:\Program Files (x86)\Windows Kits\10\References\10.0.19041.0"
 
           if (!(Test-Path $sdk)) {
-            throw "UWP SDK 19041 not found"
+            throw "UWP SDK 10.0.19041.0 not found"
           }
 
           Write-Host "UWP SDK found"
