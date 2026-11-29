@@ -1,3 +1,4 @@
+
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 
@@ -85,11 +86,10 @@
     </AppxManifest>
   </ItemGroup>
 
-  <!-- Подключение логотипа из корневой папки Assets -->
   <ItemGroup>
-    <Content Include="..\Assets\Logo.png">
-      <Link>Assets\Logo.png</Link>
-      <TargetPath>Assets\Logo.png</TargetPath>
+    <Content Include="..\Assets\*.png">
+      <Link>Assets\%(Filename)%(Extension)</Link>
+      <TargetPath>Assets\%(Filename)%(Extension)</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
