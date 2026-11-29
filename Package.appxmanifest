@@ -17,7 +17,7 @@
     <Properties>
         <DisplayName>Ozon</DisplayName>
         <PublisherDisplayName>Giga50</PublisherDisplayName>
-        <Logo>Assets\Logo.png</Logo>
+        <Logo>Assets\StoreLogo.png</Logo>
     </Properties>
 
     <Dependencies>
@@ -41,12 +41,12 @@
                 DisplayName="Ozon"
                 Description="Ozon для Windows 10 Mobile"
                 BackgroundColor="#005BFF"
-                Square150x150Logo="Assets\Logo.png"
-                Square44x44Logo="Assets\Logo.png">
+                Square150x150Logo="Assets\Logo150.png"
+                Square44x44Logo="Assets\Logo44.png">
 
                 <uap:DefaultTile />
 
-                <uap:SplashScreen Image="Assets\Logo.png" />
+                <uap:SplashScreen Image="Assets\SplashScreen.png" />
 
             </uap:VisualElements>
         </Application>
