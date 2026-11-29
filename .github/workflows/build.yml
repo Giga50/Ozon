@@ -1,4 +1,3 @@
-
 name: Build Ozon ARM
 
 on:
@@ -15,62 +14,35 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install UWP components
-        shell: pwsh
-        run: |
-          $vs = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
-          $installer = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\setup.exe"
-
-          if (!(Test-Path $installer)) {
-            throw "Visual Studio Installer not found: $installer"
-          }
-
-          if (!(Test-Path $vs)) {
-            throw "Visual Studio not found: $vs"
-          }
-
-          $arguments = @(
-            "modify",
-            "--installPath",
-            "`"$vs`"",
-            "--add",
-            "Microsoft.VisualStudio.Workload.Universal",
-            "--add",
-            "Microsoft.VisualStudio.Component.Windows10SDK.19041",
-            "--includeRecommended",
-            "--quiet",
-            "--norestart"
-          )
-
-          $process = Start-Process `
-            -FilePath $installer `
-            -ArgumentList $arguments `
-            -Wait `
-            -PassThru
-
-          $code = $process.ExitCode
-          Write-Host "Installer exit code: $code"
-
-          if ($code -ne 0 -and $code -ne 3010) {
-            throw "UWP installation failed with code $code"
-          }
-
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Verify UWP SDK
+      - name: Check project files
         shell: pwsh
         run: |
-          $sdk = "C:\Program Files (x86)\Windows Kits\10\References\10.0.19041.0"
+          Write-Host "Checking Ozon project files"
 
-          if (!(Test-Path $sdk)) {
-            throw "UWP SDK 10.0.19041.0 not found"
+          $files = @(
+            "Ozon/Ozon.csproj",
+            "App.xaml",
+            "App.xaml.cs",
+            "MainPage.xaml",
+            "MainPage.xaml.cs",
+            "Package.appxmanifest",
+            "Properties/AssemblyInfo.cs"
+          )
+
+          foreach ($file in $files) {
+            if (!(Test-Path $file)) {
+              throw "Missing file: $file"
+            }
+            Write-Host "Found: $file"
           }
 
-          Write-Host "UWP SDK found"
-
       - name: Restore
-        run: msbuild Ozon/Ozon.csproj /t:Restore
+        shell: pwsh
+        run: |
+          msbuild Ozon/Ozon.csproj /restore /p:Configuration=Release /p:Platform=ARM
 
       - name: Build ARM APPX
         shell: pwsh
@@ -78,15 +50,15 @@ jobs:
           msbuild Ozon/Ozon.csproj `
             /p:Configuration=Release `
             /p:Platform=ARM `
-            /p:WindowsTargetPlatformVersion=10.0.19041.0 `
             /p:AppxPackage=true `
             /p:AppxBundle=Never `
-            /p:AppxPackageSigningEnabled=false
+            /p:AppxPackageSigningEnabled=false `
+            /p:AppxPackageDir="artifacts\"
 
       - name: Upload APPX
         uses: actions/upload-artifact@v4
         with:
           name: Ozon-ARM
-          path: Ozon/AppPackages/**/*.appx
+          path: artifacts/**/*.appx
           if-no-files-found: error
           
