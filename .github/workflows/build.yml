@@ -3,8 +3,7 @@ name: Build Ozon ARM
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
 
 jobs:
   build:
@@ -14,19 +13,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install UWP components
+      - name: Install UWP workload
         shell: pwsh
         run: |
+          $vs = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
           $installer = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\setup.exe"
 
           & $installer modify `
-            --installPath "C:\Program Files\Microsoft Visual Studio\2022\Enterprise" `
-            --add Microsoft.VisualStudio.ComponentGroup.UWP.NetCoreAndStandard `
+            --installPath "$vs" `
+            --add Microsoft.VisualStudio.Workload.Universal `
+            --add Microsoft.VisualStudio.Component.Windows10SDK.19041 `
+            --includeRecommended `
             --quiet `
+            --wait `
             --norestart
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "UWP installation failed: $LASTEXITCODE"
+          }
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
+
+      - name: Restore
+        run: msbuild Ozon/Ozon.csproj /t:Restore
 
       - name: Build ARM
         shell: pwsh
@@ -34,6 +44,7 @@ jobs:
           msbuild Ozon/Ozon.csproj `
             /p:Configuration=Release `
             /p:Platform=ARM `
+            /p:WindowsTargetPlatformVersion=10.0.19041.0 `
             /p:AppxPackage=true `
             /p:AppxBundle=Never `
             /p:UapAppxPackageBuildMode=SideloadOnly
