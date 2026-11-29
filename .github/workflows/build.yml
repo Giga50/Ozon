@@ -56,7 +56,6 @@ jobs:
         shell: pwsh
         run: |
           [xml]$manifest = Get-Content "Package.appxmanifest"
-
           $publisher = $manifest.Package.Identity.Publisher
 
           if (!$publisher) {
@@ -144,6 +143,19 @@ jobs:
             throw "SignTool not found"
           }
 
+          # Trust the certificate on the GitHub runner
+          Import-Certificate `
+            -FilePath $cer `
+            -CertStoreLocation "Cert:\CurrentUser\Root" |
+            Out-Null
+
+          Import-Certificate `
+            -FilePath $cer `
+            -CertStoreLocation "Cert:\CurrentUser\TrustedPeople" |
+            Out-Null
+
+          Write-Host "Certificate imported into trust stores"
+
           foreach ($package in $packages) {
             $target = Join-Path $out $package.Name
 
@@ -169,7 +181,7 @@ jobs:
               throw "Signature verification failed"
             }
 
-            Write-Host "SIGNED SUCCESSFULLY: $target"
+            Write-Host "SIGNED AND VERIFIED: $target"
           }
 
           Copy-Item $cer $out -Force
