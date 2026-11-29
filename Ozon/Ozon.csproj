@@ -1,15 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <OutputType>AppContainerExe</OutputType>
-    <TargetFramework>uap10.0.19041</TargetFramework>
+
+    <TargetFramework>uap10.0.22621</TargetFramework>
     <TargetPlatformMinVersion>10.0.10240.0</TargetPlatformMinVersion>
+
     <RootNamespace>Ozon</RootNamespace>
     <AssemblyName>Ozon</AssemblyName>
-    <ApplicationIcon />
     <DefaultLanguage>ru-RU</DefaultLanguage>
+
     <AppxPackage>true</AppxPackage>
     <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
     <AppxBundle>Never</AppxBundle>
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+
+    <Platforms>ARM</Platforms>
   </PropertyGroup>
+
 </Project>
