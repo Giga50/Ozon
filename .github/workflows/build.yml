@@ -1,0 +1,34 @@
+name: Build Ozon ARM
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Ozon
+        shell: pwsh
+        run: |
+          msbuild Ozon/Ozon.csproj `
+            /p:Configuration=Release `
+            /p:Platform=ARM `
+            /p:AppxPackage=true `
+            /p:UapAppxPackageBuildMode=SideloadOnly
+
+      - name: Upload APPX
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ozon-ARM
+          path: |
+            Ozon/AppPackages/**/*.appx
+            Ozon/AppPackages/**/*.msix
