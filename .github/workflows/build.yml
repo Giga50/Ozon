@@ -23,24 +23,52 @@ jobs:
         run: |
           Add-Type -AssemblyName System.Drawing
 
-          $source = [System.Drawing.Image]::FromFile("$PWD\Assets\Logo.png")
+          $logoPath = "$PWD\Assets\Logo.png"
 
-          function Resize-Logo($width, $height, $name) {
-            $bitmap = New-Object System.Drawing.Bitmap($width, $height)
-            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-            $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-            $graphics.DrawImage($source, 0, 0, $width, $height)
-            $bitmap.Save("$PWD\Assets\$name", [System.Drawing.Imaging.ImageFormat]::Png)
-            $graphics.Dispose()
-            $bitmap.Dispose()
+          if (!(Test-Path $logoPath)) {
+            throw "Assets/Logo.png not found"
           }
 
-          Resize-Logo 150 150 "Logo150.png"
-          Resize-Logo 44 44 "Logo44.png"
-          Resize-Logo 50 50 "StoreLogo.png"
-          Resize-Logo 620 300 "SplashScreen.png"
+          $source = [System.Drawing.Image]::FromFile($logoPath)
 
-          $source.Dispose()
+          function Resize-Logo {
+            param(
+              [int]$Width,
+              [int]$Height,
+              [string]$Name
+            )
+
+            $bitmap = New-Object System.Drawing.Bitmap($Width, $Height)
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+
+            $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+            $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+
+            $graphics.DrawImage($source, 0, 0, $Width, $Height)
+
+            $output = "$PWD\Assets\$Name"
+
+            $bitmap.Save(
+              $output,
+              [System.Drawing.Imaging.ImageFormat]::Png
+            )
+
+            $graphics.Dispose()
+            $bitmap.Dispose()
+
+            Write-Host "Created $Name ($Width x $Height)"
+          }
+
+          try {
+            Resize-Logo 150 150 "Logo150.png"
+            Resize-Logo 44 44 "Logo44.png"
+            Resize-Logo 50 50 "StoreLogo.png"
+            Resize-Logo 620 300 "SplashScreen.png"
+          }
+          finally {
+            $source.Dispose()
+          }
 
       - name: Check project files
         shell: pwsh
@@ -60,6 +88,7 @@ jobs:
             if (!(Test-Path $file)) {
               throw "Missing file: $file"
             }
+
             Write-Host "Found: $file"
           }
 
