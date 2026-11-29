@@ -1,9 +1,11 @@
+
 name: Build Ozon ARM
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 jobs:
   build:
@@ -25,7 +27,6 @@ jobs:
             --add Microsoft.VisualStudio.Component.Windows10SDK.19041 `
             --includeRecommended `
             --quiet `
-            --wait `
             --norestart
 
           if ($LASTEXITCODE -ne 0) {
@@ -35,10 +36,21 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Restore
-        run: msbuild Ozon/Ozon.csproj /t:Restore
+      - name: Verify UWP SDK
+        shell: pwsh
+        run: |
+          $sdk = "C:\Program Files (x86)\Windows Kits\10\References\10.0.19041.0"
+          if (!(Test-Path $sdk)) {
+            throw "UWP SDK 19041 was not installed"
+          }
+          Write-Host "UWP SDK found"
 
-      - name: Build ARM
+      - name: Restore project
+        shell: pwsh
+        run: |
+          msbuild Ozon/Ozon.csproj /t:Restore
+
+      - name: Build ARM APPX
         shell: pwsh
         run: |
           msbuild Ozon/Ozon.csproj `
@@ -47,7 +59,8 @@ jobs:
             /p:WindowsTargetPlatformVersion=10.0.19041.0 `
             /p:AppxPackage=true `
             /p:AppxBundle=Never `
-            /p:UapAppxPackageBuildMode=SideloadOnly
+            /p:UapAppxPackageBuildMode=SideloadOnly `
+            /p:AppxPackageSigningEnabled=false
 
       - name: Upload APPX
         uses: actions/upload-artifact@v4
@@ -55,3 +68,4 @@ jobs:
           name: Ozon-ARM
           path: Ozon/AppPackages/**/*.appx
           if-no-files-found: error
+          
