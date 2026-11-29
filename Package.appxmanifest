@@ -1,13 +1,20 @@
+
 <?xml version="1.0" encoding="utf-8"?>
+
 <Package
     xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
     xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-    IgnorableNamespaces="uap">
+    xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+    IgnorableNamespaces="uap mp">
 
     <Identity
         Name="Giga50.Ozon"
         Publisher="CN=Giga50"
         Version="1.0.0.0" />
+
+    <mp:PhoneIdentity
+        PhoneProductId="A21B8C42-7E19-4F62-9D31-6A2B0C7E5100"
+        PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
     <Properties>
         <DisplayName>Ozon</DisplayName>
@@ -23,7 +30,7 @@
     </Dependencies>
 
     <Resources>
-        <Resource Language="ru-RU"/>
+        <Resource Language="ru-RU" />
     </Resources>
 
     <Applications>
@@ -39,8 +46,10 @@
                 Square150x150Logo="Assets\Square150x150Logo.png"
                 Square44x44Logo="Assets\Square44x44Logo.png">
 
-                <uap:DefaultTile/>
-                <uap:SplashScreen Image="Assets\SplashScreen.png"/>
+                <uap:DefaultTile />
+
+                <uap:SplashScreen Image="Assets\SplashScreen.png" />
+
             </uap:VisualElements>
         </Application>
     </Applications>
