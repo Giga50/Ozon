@@ -22,26 +22,33 @@ jobs:
           $installer = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\setup.exe"
 
           if (!(Test-Path $installer)) {
-            throw "Visual Studio Installer not found"
+            throw "Visual Studio Installer not found: $installer"
           }
 
           if (!(Test-Path $vs)) {
-            throw "Visual Studio Enterprise not found"
+            throw "Visual Studio not found: $vs"
           }
 
           $arguments = @(
             "modify",
-            "--installPath", $vs,
-            "--add", "Microsoft.VisualStudio.Workload.Universal",
-            "--add", "Microsoft.VisualStudio.Component.Windows10SDK.19041",
+            "--installPath",
+            "`"$vs`"",
+            "--add",
+            "Microsoft.VisualStudio.Workload.Universal",
+            "--add",
+            "Microsoft.VisualStudio.Component.Windows10SDK.19041",
             "--includeRecommended",
             "--quiet",
             "--norestart"
           )
 
-          & $installer @arguments
+          $process = Start-Process `
+            -FilePath $installer `
+            -ArgumentList $arguments `
+            -Wait `
+            -PassThru
 
-          $code = $LASTEXITCODE
+          $code = $process.ExitCode
           Write-Host "Installer exit code: $code"
 
           if ($code -ne 0 -and $code -ne 3010) {
