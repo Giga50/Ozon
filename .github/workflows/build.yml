@@ -1,3 +1,4 @@
+
 name: Build Ozon ARM
 
 on:
@@ -17,11 +18,33 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
+      - name: Generate logo assets
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+
+          $source = [System.Drawing.Image]::FromFile("$PWD\Assets\Logo.png")
+
+          function Resize-Logo($width, $height, $name) {
+            $bitmap = New-Object System.Drawing.Bitmap($width, $height)
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $graphics.DrawImage($source, 0, 0, $width, $height)
+            $bitmap.Save("$PWD\Assets\$name", [System.Drawing.Imaging.ImageFormat]::Png)
+            $graphics.Dispose()
+            $bitmap.Dispose()
+          }
+
+          Resize-Logo 150 150 "Logo150.png"
+          Resize-Logo 44 44 "Logo44.png"
+          Resize-Logo 50 50 "StoreLogo.png"
+          Resize-Logo 620 300 "SplashScreen.png"
+
+          $source.Dispose()
+
       - name: Check project files
         shell: pwsh
         run: |
-          Write-Host "Checking Ozon project files"
-
           $files = @(
             "Ozon/Ozon.csproj",
             "App.xaml",
@@ -29,7 +52,8 @@ jobs:
             "MainPage.xaml",
             "MainPage.xaml.cs",
             "Package.appxmanifest",
-            "Properties/AssemblyInfo.cs"
+            "Properties/AssemblyInfo.cs",
+            "Assets/Logo.png"
           )
 
           foreach ($file in $files) {
