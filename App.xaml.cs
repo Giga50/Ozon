@@ -3,14 +3,14 @@ using Windows.ApplicationModel.Activation;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
-namespace Ozon
+namespace wiather
 {
     sealed partial class App : Application
     {
         public App()
         {
-            InitializeComponent();
-            Suspending += OnSuspending;
+            this.InitializeComponent();
+            this.Suspending += OnSuspending;
         }
 
         protected override void OnLaunched(LaunchActivatedEventArgs e)
@@ -24,13 +24,19 @@ namespace Ozon
             }
 
             if (rootFrame.Content == null)
+            {
                 rootFrame.Navigate(typeof(MainPage), e.Arguments);
+            }
 
             Window.Current.Activate();
         }
 
-        private void OnSuspending(object sender, SuspendingEventArgs e)
+        private void OnSuspending(
+            object sender,
+            SuspendingEventArgs e)
         {
+            var deferral = e.SuspendingOperation.GetDeferral();
+            deferral.Complete();
         }
     }
 }
