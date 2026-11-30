@@ -28,12 +28,7 @@ jobs:
           Add-Type -AssemblyName System.Drawing
 
           function Resize-Image {
-            param(
-              [string]$InputFile,
-              [string]$OutputFile,
-              [int]$Width,
-              [int]$Height
-            )
+            param($InputFile, $OutputFile, $Width, $Height)
 
             $img = [System.Drawing.Image]::FromFile(
               (Resolve-Path $InputFile)
@@ -56,7 +51,7 @@ jobs:
             $bmp.Dispose()
             $img.Dispose()
 
-            Write-Host "Generated $OutputFile"
+            Write-Host "Generated: $OutputFile"
           }
 
           Resize-Image "Assets/Logo.png" "Assets/Logo150.png" 150 150
@@ -125,29 +120,76 @@ jobs:
 
           Write-Host "Build completed"
 
-      - name: Locate and sign APPX
+      - name: Collect APPX packages
         shell: pwsh
-        timeout-minutes: 10
         run: |
           $root = "$env:GITHUB_WORKSPACE"
           $out = "$root\artifacts"
 
           $packages = @(
-            Get-ChildItem $out -Filter "*.appx" -Recurse -File
+            Get-ChildItem $out -Filter "*.appx" -File
           )
 
           if ($packages.Count -eq 0) {
             $packages = @(
-              Get-ChildItem "$root\Ozon" -Filter "*.appx" -Recurse -File
+              Get-ChildItem "$root\Ozon" `
+                -Filter "*.appx" `
+                -Recurse `
+                -File
             )
+
+            foreach ($package in $packages) {
+              Copy-Item $package.FullName $out -Force
+            }
           }
 
+          $packages = @(
+            Get-ChildItem $out -Filter "*.appx" -File
+          )
+
           if ($packages.Count -eq 0) {
-            throw "APPX package not found"
+            throw "No APPX packages found"
           }
+
+          Write-Host "Found packages:"
+
+          foreach ($package in $packages) {
+            Write-Host "$($package.Name), $($package.Length) bytes"
+          }
+
+          $ozon = @(
+            $packages | Where-Object {
+              $_.Name -like "Ozon_*.appx"
+            }
+          )
+
+          if ($ozon.Count -eq 0) {
+            throw "Ozon application APPX not found"
+          }
+
+          if ($ozon.Count -gt 1) {
+            throw "More than one Ozon APPX found"
+          }
+
+          Write-Host "Main application: $($ozon[0].Name)"
+
+      - name: Sign only Ozon APPX
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $root = "$env:GITHUB_WORKSPACE"
+          $out = "$root\artifacts"
 
           $pfx = "$root\signing\Ozon.pfx"
           $password = "OzonBuild2026!"
+
+          $packages = @(
+            Get-ChildItem $out -Filter "Ozon_*.appx" -File
+          )
+
+          if ($packages.Count -ne 1) {
+            throw "Expected exactly one Ozon APPX"
+          }
 
           $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
 
@@ -172,66 +214,30 @@ jobs:
           Write-Host "SignTool: $signTool"
 
           foreach ($package in $packages) {
-            $target = Join-Path $out $package.Name
+            Write-Host "Signing only: $($package.Name)"
 
-            if ($package.FullName -ne $target) {
-              Copy-Item $package.FullName $target -Force
+            & $signTool sign `
+              /fd SHA256 `
+              /f $pfx `
+              /p $password `
+              $package.FullName
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "Ozon signing failed"
             }
 
-            Write-Host "Preparing to sign: $target"
-
-            $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-            $startInfo.FileName = $signTool
-            $startInfo.UseShellExecute = $false
-            $startInfo.CreateNoWindow = $true
-            $startInfo.RedirectStandardOutput = $true
-            $startInfo.RedirectStandardError = $true
-
-            $arguments = @(
-              "sign",
-              "/fd", "SHA256",
-              "/f", $pfx,
-              "/p", $password,
-              "/v",
-              $target
-            )
-
-            foreach ($argument in $arguments) {
-              $startInfo.ArgumentList.Add($argument)
-            }
-
-            $process = New-Object System.Diagnostics.Process
-            $process.StartInfo = $startInfo
-
-            if (!$process.Start()) {
-              throw "Could not start SignTool"
-            }
-
-            Write-Host "SignTool started, waiting..."
-
-            if (!$process.WaitForExit(120000)) {
-              $process.Kill()
-              $process.WaitForExit()
-              throw "SignTool timed out after 120 seconds"
-            }
-
-            $stdout = $process.StandardOutput.ReadToEnd()
-            $stderr = $process.StandardError.ReadToEnd()
-
-            Write-Host $stdout
-
-            if ($stderr) {
-              Write-Host $stderr
-            }
-
-            if ($process.ExitCode -ne 0) {
-              throw "APPX signing failed: $($process.ExitCode)"
-            }
-
-            Write-Host "APPX SIGNED: $($package.Name)"
+            Write-Host "OZON SIGNED SUCCESSFULLY"
           }
 
-          Write-Host "All APPX packages signed"
+          Write-Host "Microsoft framework packages were not modified"
+
+      - name: List final packages
+        shell: pwsh
+        run: |
+          Get-ChildItem artifacts -File |
+            ForEach-Object {
+              Write-Host "$($_.Name) ($($_.Length) bytes)"
+            }
 
       - name: Upload Ozon ARM
         uses: actions/upload-artifact@v4
