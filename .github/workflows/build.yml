@@ -18,7 +18,7 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Generate logos
+      - name: Generate and verify logos
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing
@@ -28,21 +28,41 @@ jobs:
           $source = (Resolve-Path "Assets/Logo.png").Path
 
           $sizes = @{
-            "Logo150.png" = 150
-            "Logo44.png" = 44
-            "StoreLogo.png" = 50
-            "SplashScreen.png" = 620
+            "Logo150.png" = @(150, 150)
+            "Logo44.png" = @(44, 44)
+            "StoreLogo.png" = @(50, 50)
+            "SplashScreen.png" = @(620, 300)
           }
 
           foreach ($item in $sizes.GetEnumerator()) {
-            $image = [System.Drawing.Image]::FromFile($source)
+            $width = [int]$item.Value[0]
+            $height = [int]$item.Value[1]
 
-            $bitmap = New-Object System.Drawing.Bitmap(
-              $item.Value, $item.Value
+            $image = [System.Drawing.Image]::FromFile($source)
+            $bitmap = New-Object System.Drawing.Bitmap($width, $height)
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+
+            $graphics.Clear([System.Drawing.Color]::White)
+            $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+
+            $scale = [Math]::Min(
+              $width / $image.Width,
+              $height / $image.Height
             )
 
-            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-            $graphics.DrawImage($image, 0, 0, $item.Value, $item.Value)
+            $newWidth = [int]($image.Width * $scale)
+            $newHeight = [int]($image.Height * $scale)
+
+            $x = [int](($width - $newWidth) / 2)
+            $y = [int](($height - $newHeight) / 2)
+
+            $graphics.DrawImage(
+              $image,
+              $x,
+              $y,
+              $newWidth,
+              $newHeight
+            )
 
             $output = Join-Path "Assets" $item.Key
 
@@ -55,14 +75,44 @@ jobs:
             $bitmap.Dispose()
             $image.Dispose()
 
-            Write-Host "Created: $output"
+            $check = [System.Drawing.Image]::FromFile(
+              (Resolve-Path $output).Path
+            )
+
+            Write-Host "$($item.Key): $($check.Width)x$($check.Height)"
+
+            if ($check.Width -ne $width -or $check.Height -ne $height) {
+              $check.Dispose()
+              throw "Invalid dimensions: $($item.Key)"
+            }
+
+            $check.Dispose()
           }
+
+      - name: Verify project assets
+        shell: pwsh
+        run: |
+          $files = @(
+            "Assets/Logo150.png",
+            "Assets/Logo44.png",
+            "Assets/StoreLogo.png",
+            "Assets/SplashScreen.png"
+          )
+
+          foreach ($file in $files) {
+            if (!(Test-Path $file)) {
+              throw "Missing asset: $file"
+            }
+          }
+
+          Write-Host "All assets verified"
 
       - name: Build ARM APPX
         shell: pwsh
         run: |
           msbuild Ozon/Ozon.csproj `
             /restore `
+            /t:Rebuild `
             /p:Configuration=Release `
             /p:Platform=ARM `
             /p:AppxPackageSigningEnabled=false
@@ -110,9 +160,7 @@ jobs:
           }
 
           $password = "OzonBuild2026!"
-          $certDir = "signing"
-
-          New-Item -ItemType Directory -Force $certDir | Out-Null
+          New-Item -ItemType Directory -Force signing | Out-Null
 
           $manifest = Get-Content "Package.appxmanifest" -Raw
 
@@ -135,14 +183,12 @@ jobs:
               "2.5.29.37={text}1.3.6.1.5.5.7.3.3"
             )
 
-          $pfxPath = "$certDir/Ozon.pfx"
-
           $securePassword = ConvertTo-SecureString `
             $password -AsPlainText -Force
 
           Export-PfxCertificate `
             -Cert $cert `
-            -FilePath $pfxPath `
+            -FilePath "signing/Ozon.pfx" `
             -Password $securePassword | Out-Null
 
           Export-Certificate `
@@ -158,7 +204,7 @@ jobs:
           foreach ($package in $apps) {
             & $signTool.FullName sign `
               /fd SHA256 `
-              /f $pfxPath `
+              /f "signing/Ozon.pfx" `
               /p $password `
               $package.FullName
 
