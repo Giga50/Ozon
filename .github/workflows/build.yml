@@ -1,3 +1,109 @@
+
+name: Build Ozon ARM
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Generate assets
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+
+          function Resize-Image {
+            param($InputFile, $OutputFile, $Width, $Height)
+
+            $img = [System.Drawing.Image]::FromFile(
+              (Resolve-Path $InputFile)
+            )
+
+            $bmp = New-Object System.Drawing.Bitmap($Width, $Height)
+            $graphics = [System.Drawing.Graphics]::FromImage($bmp)
+            $graphics.InterpolationMode = "HighQualityBicubic"
+            $graphics.SmoothingMode = "HighQuality"
+
+            $graphics.DrawImage($img, 0, 0, $Width, $Height)
+
+            $bmp.Save(
+              (Join-Path $PWD $OutputFile),
+              [System.Drawing.Imaging.ImageFormat]::Png
+            )
+
+            $graphics.Dispose()
+            $bmp.Dispose()
+            $img.Dispose()
+          }
+
+          Resize-Image "Assets/Logo.png" "Assets/Logo150.png" 150 150
+          Resize-Image "Assets/Logo.png" "Assets/Logo44.png" 44 44
+          Resize-Image "Assets/Logo.png" "Assets/StoreLogo.png" 50 50
+          Resize-Image "Assets/Logo.png" "Assets/SplashScreen.png" 620 300
+
+      - name: Create signing certificate
+        shell: pwsh
+        run: |
+          [xml]$manifest = Get-Content "Package.appxmanifest"
+          $publisher = $manifest.Package.Identity.Publisher
+
+          if (!$publisher) {
+            throw "Publisher missing from manifest"
+          }
+
+          New-Item -ItemType Directory -Force signing | Out-Null
+
+          $password = ConvertTo-SecureString `
+            "OzonBuild2026!" `
+            -AsPlainText `
+            -Force
+
+          $cert = New-SelfSignedCertificate `
+            -Subject $publisher `
+            -CertStoreLocation "Cert:\CurrentUser\My" `
+            -Type CodeSigningCert `
+            -KeyAlgorithm RSA `
+            -KeyLength 2048 `
+            -HashAlgorithm SHA256 `
+            -KeyExportPolicy Exportable `
+            -NotAfter (Get-Date).AddYears(5)
+
+          Export-PfxCertificate `
+            -Cert $cert `
+            -FilePath "$env:GITHUB_WORKSPACE\signing\Ozon.pfx" `
+            -Password $password
+
+          Export-Certificate `
+            -Cert $cert `
+            -FilePath "$env:GITHUB_WORKSPACE\signing\Ozon.cer"
+
+      - name: Build ARM APPX
+        shell: pwsh
+        run: |
+          msbuild Ozon/Ozon.csproj `
+            /restore `
+            /p:Configuration=Release `
+            /p:Platform=ARM `
+            /p:AppxPackage=true `
+            /p:AppxBundle=Never `
+            /p:UapAppxPackageBuildMode=SideloadOnly `
+            /p:AppxPackageSigningEnabled=false
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Build failed"
+          }
+
       - name: Find APPX and sign
         shell: pwsh
         timeout-minutes: 5
@@ -79,4 +185,12 @@
           }
 
           Copy-Item $cer $out -Force
+
+      - name: Upload Ozon ARM
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ozon-ARM-Signed
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 14
           
