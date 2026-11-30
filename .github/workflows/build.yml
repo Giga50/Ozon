@@ -29,61 +29,57 @@ jobs:
             throw "Assets/Logo.png not found"
           }
 
-          function Make-Image($width, $height, $name, $contain) {
+          function Make-Image {
+            param(
+              [int]$Width,
+              [int]$Height,
+              [string]$Name,
+              [bool]$Contain
+            )
+
             $inputImage = [System.Drawing.Image]::FromFile(
               (Resolve-Path $source).Path
             )
 
-            $bitmap = New-Object System.Drawing.Bitmap(
-              $width, $height,
-              [System.Drawing.Imaging.PixelFormat]::Format32bppArgb
-            )
-
+            $bitmap = New-Object System.Drawing.Bitmap($Width, $Height)
             $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 
             $graphics.Clear([System.Drawing.Color]::Transparent)
             $graphics.InterpolationMode = "HighQualityBicubic"
             $graphics.SmoothingMode = "HighQuality"
-            $graphics.PixelOffsetMode = "HighQuality"
 
-            $ratioX = $width / $inputImage.Width
-            $ratioY = $height / $inputImage.Height
+            $ratioX = $Width / $inputImage.Width
+            $ratioY = $Height / $inputImage.Height
 
-            if ($contain) {
+            if ($Contain) {
               $scale = [Math]::Min($ratioX, $ratioY)
-              $drawWidth = [int]($inputImage.Width * $scale)
-              $drawHeight = [int]($inputImage.Height * $scale)
-              $x = [int](($width - $drawWidth) / 2)
-              $y = [int](($height - $drawHeight) / 2)
-
-              $graphics.DrawImage(
-                $inputImage, $x, $y, $drawWidth, $drawHeight
-              )
             }
             else {
               $scale = [Math]::Max($ratioX, $ratioY)
-              $drawWidth = [int]($inputImage.Width * $scale)
-              $drawHeight = [int]($inputImage.Height * $scale)
-              $x = [int](($width - $drawWidth) / 2)
-              $y = [int](($height - $drawHeight) / 2)
-
-              $graphics.DrawImage(
-                $inputImage, $x, $y, $drawWidth, $drawHeight
-              )
             }
 
-            $output = "Assets/$name"
+            $drawWidth = [int]($inputImage.Width * $scale)
+            $drawHeight = [int]($inputImage.Height * $scale)
+
+            $x = [int](($Width - $drawWidth) / 2)
+            $y = [int](($Height - $drawHeight) / 2)
+
+            $graphics.DrawImage(
+              $inputImage,
+              $x,
+              $y,
+              $drawWidth,
+              $drawHeight
+            )
 
             $bitmap.Save(
-              $output,
+              "Assets/$Name",
               [System.Drawing.Imaging.ImageFormat]::Png
             )
 
             $graphics.Dispose()
             $bitmap.Dispose()
             $inputImage.Dispose()
-
-            Write-Host "Created $output"
           }
 
           Make-Image 44 44 "Square44x44Logo.png" $false
@@ -105,25 +101,75 @@ jobs:
             /p:AppxPackageSigningEnabled=false `
             /verbosity:minimal
 
-      - name: Find APPX
+      - name: Create certificate
         shell: pwsh
         run: |
+          $cert = New-SelfSignedCertificate `
+            -Type Custom `
+            -Subject "CN=Giga50" `
+            -KeyAlgorithm RSA `
+            -KeyLength 2048 `
+            -HashAlgorithm SHA256 `
+            -KeyUsage DigitalSignature `
+            -CertStoreLocation "Cert:\CurrentUser\My" `
+            -NotAfter (Get-Date).AddYears(5) `
+            -TextExtension @(
+              "2.5.29.37={text}1.3.6.1.5.5.7.3.3"
+            )
+
+          $password = ConvertTo-SecureString `
+            "wiather-build-temporary-password" `
+            -AsPlainText -Force
+
+          Export-PfxCertificate `
+            -Cert $cert `
+            -FilePath "certificate.pfx" `
+            -Password $password
+
+          Export-Certificate `
+            -Cert $cert `
+            -FilePath "artifacts.cer"
+
+      - name: Sign APPX
+        shell: pwsh
+        run: |
+          $appx = Get-ChildItem -Path . -Recurse -Filter *.appx |
+            Where-Object { $_.FullName -notmatch '\\artifacts\\' } |
+            Select-Object -First 1
+
+          if (!$appx) {
+            throw "APPX not found"
+          }
+
+          $signTool = Get-ChildItem `
+            "C:\Program Files (x86)\Windows Kits\10\bin" `
+            -Filter signtool.exe -Recurse |
+            Where-Object { $_.FullName -match '\\x64\\signtool.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+
+          if (!$signTool) {
+            throw "SignTool not found"
+          }
+
+          & $signTool.FullName sign `
+            /fd SHA256 `
+            /f certificate.pfx `
+            /p "wiather-build-temporary-password" `
+            $appx.FullName
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "APPX signing failed"
+          }
+
           New-Item -ItemType Directory -Force artifacts | Out-Null
 
-          $files = Get-ChildItem -Path . -Recurse -Filter *.appx |
-            Where-Object { $_.FullName -notmatch '\\artifacts\\' }
+          Copy-Item $appx.FullName artifacts/
+          Copy-Item artifacts.cer artifacts/
 
-          if (!$files) {
-            throw "APPX package was not created"
-          }
-
-          $files | ForEach-Object {
-            Copy-Item $_.FullName artifacts/
-          }
-
-      - name: Upload APPX
+      - name: Upload signed APPX and certificate
         uses: actions/upload-artifact@v4
         with:
-          name: wiather-ARM
-          path: artifacts/*.appx
+          name: wiather-ARM-signed
+          path: artifacts/*
           
