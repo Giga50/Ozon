@@ -23,10 +23,9 @@ jobs:
         run: |
           Add-Type -AssemblyName System.Drawing
 
-          $source = "Assets/Logo.png"
-          if (!(Test-Path $source)) {
-            throw "Assets/Logo.png not found"
-          }
+          New-Item -ItemType Directory -Force "Assets" | Out-Null
+
+          $source = (Resolve-Path "Assets/Logo.png").Path
 
           $sizes = @{
             "Logo150.png" = 150
@@ -36,9 +35,7 @@ jobs:
           }
 
           foreach ($item in $sizes.GetEnumerator()) {
-            $image = [System.Drawing.Image]::FromFile(
-              (Resolve-Path $source)
-            )
+            $image = [System.Drawing.Image]::FromFile($source)
 
             $bitmap = New-Object System.Drawing.Bitmap(
               $item.Value, $item.Value
@@ -47,11 +44,18 @@ jobs:
             $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
             $graphics.DrawImage($image, 0, 0, $item.Value, $item.Value)
 
-            $bitmap.Save($item.Key, [System.Drawing.Imaging.ImageFormat]::Png)
+            $output = Join-Path "Assets" $item.Key
+
+            $bitmap.Save(
+              $output,
+              [System.Drawing.Imaging.ImageFormat]::Png
+            )
 
             $graphics.Dispose()
             $bitmap.Dispose()
             $image.Dispose()
+
+            Write-Host "Created: $output"
           }
 
       - name: Build ARM APPX
@@ -61,8 +65,7 @@ jobs:
             /restore `
             /p:Configuration=Release `
             /p:Platform=ARM `
-            /p:AppxPackageSigningEnabled=false `
-            /p:UapAppxPackageBuildMode=StoreUpload
+            /p:AppxPackageSigningEnabled=false
 
           if ($LASTEXITCODE -ne 0) {
             throw "Build failed"
@@ -96,7 +99,9 @@ jobs:
             "C:\Program Files (x86)\Windows Kits\10\bin" `
             -Filter signtool.exe `
             -Recurse |
-            Where-Object { $_.FullName -like "*\x64\signtool.exe" } |
+            Where-Object {
+              $_.FullName -like "*\x64\signtool.exe"
+            } |
             Sort-Object FullName -Descending |
             Select-Object -First 1
 
@@ -106,11 +111,14 @@ jobs:
 
           $password = "OzonBuild2026!"
           $certDir = "signing"
+
           New-Item -ItemType Directory -Force $certDir | Out-Null
 
           $manifest = Get-Content "Package.appxmanifest" -Raw
+
           $publisher = [regex]::Match(
-            $manifest, 'Publisher="([^"]+)"'
+            $manifest,
+            'Publisher="([^"]+)"'
           ).Groups[1].Value
 
           if (!$publisher) {
@@ -137,19 +145,17 @@ jobs:
             -FilePath $pfxPath `
             -Password $securePassword | Out-Null
 
-          $cerPath = "artifacts/Ozon.cer"
-
           Export-Certificate `
             -Cert $cert `
-            -FilePath $cerPath | Out-Null
+            -FilePath "artifacts/Ozon.cer" | Out-Null
 
-          $app = Get-ChildItem artifacts -Filter "Ozon_*.appx"
+          $apps = Get-ChildItem artifacts -Filter "Ozon_*.appx"
 
-          if (!$app) {
+          if (!$apps) {
             throw "Ozon APPX not found"
           }
 
-          foreach ($package in $app) {
+          foreach ($package in $apps) {
             & $signTool.FullName sign `
               /fd SHA256 `
               /f $pfxPath `
