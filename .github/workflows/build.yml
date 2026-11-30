@@ -1,5 +1,4 @@
-
-name: Build Ozon ARM
+name: Build wiather
 
 on:
   workflow_dispatch:
@@ -18,207 +17,36 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Generate and verify logos
+      - name: Build ARM
         shell: pwsh
         run: |
-          Add-Type -AssemblyName System.Drawing
-
-          New-Item -ItemType Directory -Force "Assets" | Out-Null
-
-          $source = (Resolve-Path "Assets/Logo.png").Path
-
-          $sizes = @{
-            "Logo150.png" = @(150, 150)
-            "Logo44.png" = @(44, 44)
-            "StoreLogo.png" = @(50, 50)
-            "SplashScreen.png" = @(620, 300)
-          }
-
-          foreach ($item in $sizes.GetEnumerator()) {
-            $width = [int]$item.Value[0]
-            $height = [int]$item.Value[1]
-
-            $image = [System.Drawing.Image]::FromFile($source)
-            $bitmap = New-Object System.Drawing.Bitmap($width, $height)
-            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-
-            $graphics.Clear([System.Drawing.Color]::White)
-            $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-
-            $scale = [Math]::Min(
-              $width / $image.Width,
-              $height / $image.Height
-            )
-
-            $newWidth = [int]($image.Width * $scale)
-            $newHeight = [int]($image.Height * $scale)
-
-            $x = [int](($width - $newWidth) / 2)
-            $y = [int](($height - $newHeight) / 2)
-
-            $graphics.DrawImage(
-              $image,
-              $x,
-              $y,
-              $newWidth,
-              $newHeight
-            )
-
-            $output = Join-Path "Assets" $item.Key
-
-            $bitmap.Save(
-              $output,
-              [System.Drawing.Imaging.ImageFormat]::Png
-            )
-
-            $graphics.Dispose()
-            $bitmap.Dispose()
-            $image.Dispose()
-
-            $check = [System.Drawing.Image]::FromFile(
-              (Resolve-Path $output).Path
-            )
-
-            Write-Host "$($item.Key): $($check.Width)x$($check.Height)"
-
-            if ($check.Width -ne $width -or $check.Height -ne $height) {
-              $check.Dispose()
-              throw "Invalid dimensions: $($item.Key)"
-            }
-
-            $check.Dispose()
-          }
-
-      - name: Verify project assets
-        shell: pwsh
-        run: |
-          $files = @(
-            "Assets/Logo150.png",
-            "Assets/Logo44.png",
-            "Assets/StoreLogo.png",
-            "Assets/SplashScreen.png"
-          )
-
-          foreach ($file in $files) {
-            if (!(Test-Path $file)) {
-              throw "Missing asset: $file"
-            }
-          }
-
-          Write-Host "All assets verified"
-
-      - name: Build ARM APPX
-        shell: pwsh
-        run: |
-          msbuild Ozon/Ozon.csproj `
+          msbuild wiather.csproj `
             /restore `
-            /t:Rebuild `
             /p:Configuration=Release `
             /p:Platform=ARM `
-            /p:AppxPackageSigningEnabled=false
+            /p:AppxBundle=Never `
+            /p:UapAppxPackageBuildMode=SideloadOnly `
+            /p:AppxPackageSigningEnabled=false `
+            /verbosity:minimal
 
-          if ($LASTEXITCODE -ne 0) {
-            throw "Build failed"
-          }
-
-      - name: Collect APPX packages
+      - name: Find APPX
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force artifacts | Out-Null
 
-          $packages = Get-ChildItem -Path . -Recurse -File |
-            Where-Object {
-              $_.Extension -eq ".appx" -and
-              $_.FullName -notlike "*\artifacts\*"
-            }
+          $files = Get-ChildItem -Path . -Recurse -Filter *.appx |
+            Where-Object { $_.FullName -notmatch '\\artifacts\\' }
 
-          foreach ($package in $packages) {
-            Copy-Item $package.FullName artifacts/
+          if (-not $files) {
+            throw "APPX package was not created"
           }
 
-          if (!(Get-ChildItem artifacts -Filter "*.appx")) {
-            throw "No APPX packages found"
+          $files | ForEach-Object {
+            Copy-Item $_.FullName artifacts/
           }
 
-          Get-ChildItem artifacts
-
-      - name: Sign Ozon only
-        shell: pwsh
-        run: |
-          $signTool = Get-ChildItem `
-            "C:\Program Files (x86)\Windows Kits\10\bin" `
-            -Filter signtool.exe `
-            -Recurse |
-            Where-Object {
-              $_.FullName -like "*\x64\signtool.exe"
-            } |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-
-          if (!$signTool) {
-            throw "SignTool not found"
-          }
-
-          $password = "OzonBuild2026!"
-          New-Item -ItemType Directory -Force signing | Out-Null
-
-          $manifest = Get-Content "Package.appxmanifest" -Raw
-
-          $publisher = [regex]::Match(
-            $manifest,
-            'Publisher="([^"]+)"'
-          ).Groups[1].Value
-
-          if (!$publisher) {
-            throw "Publisher not found"
-          }
-
-          $cert = New-SelfSignedCertificate `
-            -Type Custom `
-            -Subject $publisher `
-            -KeyUsage DigitalSignature `
-            -FriendlyName "Giga50 Ozon" `
-            -CertStoreLocation "Cert:\CurrentUser\My" `
-            -TextExtension @(
-              "2.5.29.37={text}1.3.6.1.5.5.7.3.3"
-            )
-
-          $securePassword = ConvertTo-SecureString `
-            $password -AsPlainText -Force
-
-          Export-PfxCertificate `
-            -Cert $cert `
-            -FilePath "signing/Ozon.pfx" `
-            -Password $securePassword | Out-Null
-
-          Export-Certificate `
-            -Cert $cert `
-            -FilePath "artifacts/Ozon.cer" | Out-Null
-
-          $apps = Get-ChildItem artifacts -Filter "Ozon_*.appx"
-
-          if (!$apps) {
-            throw "Ozon APPX not found"
-          }
-
-          foreach ($package in $apps) {
-            & $signTool.FullName sign `
-              /fd SHA256 `
-              /f "signing/Ozon.pfx" `
-              /p $password `
-              $package.FullName
-
-            if ($LASTEXITCODE -ne 0) {
-              throw "Signing failed: $($package.Name)"
-            }
-
-            Write-Host "SIGNED: $($package.Name)"
-          }
-
-      - name: Upload packages
+      - name: Upload APPX
         uses: actions/upload-artifact@v4
         with:
-          name: Ozon-ARM
-          path: artifacts/*
-          if-no-files-found: error
-          
+          name: wiather-ARM
+          path: artifacts/*.appx
