@@ -1,14 +1,20 @@
+
 <?xml version="1.0" encoding="utf-8"?>
 
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-  IgnorableNamespaces="uap">
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+  IgnorableNamespaces="uap mp">
 
   <Identity
     Name="Giga50.Wiather"
     Publisher="CN=Giga50"
     Version="1.0.0.0" />
+
+  <mp:PhoneIdentity
+    PhoneProductId="7f4b9d21-6a83-4c12-9e57-2d8a1b6c3f40"
+    PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
   <Properties>
     <DisplayName>wiather</DisplayName>
