@@ -2,78 +2,54 @@
     x:Class="Ozon.MainPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Background="#FFF4F7FB">
+    Background="White">
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="60"/>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="48"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="55"/>
         </Grid.RowDefinitions>
 
         <Grid Background="#005BFF">
-            <TextBlock Text="OZON"
-                       FontSize="26"
-                       FontWeight="Bold"
-                       Foreground="White"
-                       VerticalAlignment="Center"
-                       Margin="16,0"/>
-        </Grid>
-
-        <TextBox x:Name="SearchBox"
-                 Grid.Row="1"
-                 Margin="12"
-                 Height="44"
-                 PlaceholderText="Поиск товаров"
-                 TextChanged="SearchBox_TextChanged"/>
-
-        <ScrollViewer Grid.Row="2">
-            <GridView x:Name="ProductsGrid"
-                      IsItemClickEnabled="True"
-                      ItemClick="ProductsGrid_ItemClick"
-                      SelectionMode="None">
-                <GridView.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal"/>
-                    </ItemsPanelTemplate>
-                </GridView.ItemsPanel>
-
-                <GridView.ItemTemplate>
-                    <DataTemplate>
-                        <Border Background="White"
-                                CornerRadius="10"
-                                Width="165"
-                                Margin="5"
-                                Padding="10">
-                            <StackPanel>
-                                <TextBlock Text="{Binding Name}"
-                                           FontSize="16"
-                                           TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding Price}"
-                                           FontSize="19"
-                                           FontWeight="Bold"
-                                           Foreground="#005BFF"
-                                           Margin="0,12,0,0"/>
-                            </StackPanel>
-                        </Border>
-                    </DataTemplate>
-                </GridView.ItemTemplate>
-            </GridView>
-        </ScrollViewer>
-
-        <Grid Grid.Row="3" Background="White">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition/>
-                <ColumnDefinition/>
-                <ColumnDefinition/>
-                <ColumnDefinition/>
+                <ColumnDefinition Width="48"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="48"/>
             </Grid.ColumnDefinitions>
 
-            <TextBlock Text="Главная" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="1" Text="Каталог" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="2" Text="Корзина" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="3" Text="Профиль" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Button Content="‹"
+                    FontSize="28"
+                    Foreground="White"
+                    Background="Transparent"
+                    Click="Back_Click"/>
+
+            <TextBlock Text="OZON"
+                       Grid.Column="1"
+                       FontSize="23"
+                       FontWeight="Bold"
+                       Foreground="White"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"/>
+
+            <Button Content="↻"
+                    Grid.Column="2"
+                    FontSize="22"
+                    Foreground="White"
+                    Background="Transparent"
+                    Click="Reload_Click"/>
         </Grid>
+
+        <WebView x:Name="OzonBrowser"
+                 Grid.Row="1"
+                 NavigationStarting="OzonBrowser_NavigationStarting"
+                 NavigationCompleted="OzonBrowser_NavigationCompleted"/>
+
+        <ProgressRing x:Name="LoadingRing"
+                      Grid.Row="1"
+                      Width="45"
+                      Height="45"
+                      IsActive="True"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"/>
     </Grid>
 </Page>
