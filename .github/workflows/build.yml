@@ -1,3 +1,4 @@
+
 name: Build wiather
 
 on:
@@ -16,6 +17,81 @@ jobs:
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
+
+      - name: Generate app images
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+
+          $source = "Assets/Logo.png"
+
+          if (!(Test-Path $source)) {
+            throw "Assets/Logo.png not found"
+          }
+
+          function Make-Image($width, $height, $name, $contain) {
+            $inputImage = [System.Drawing.Image]::FromFile(
+              (Resolve-Path $source).Path
+            )
+
+            $bitmap = New-Object System.Drawing.Bitmap(
+              $width, $height,
+              [System.Drawing.Imaging.PixelFormat]::Format32bppArgb
+            )
+
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+
+            $graphics.Clear([System.Drawing.Color]::Transparent)
+            $graphics.InterpolationMode = "HighQualityBicubic"
+            $graphics.SmoothingMode = "HighQuality"
+            $graphics.PixelOffsetMode = "HighQuality"
+
+            $ratioX = $width / $inputImage.Width
+            $ratioY = $height / $inputImage.Height
+
+            if ($contain) {
+              $scale = [Math]::Min($ratioX, $ratioY)
+              $drawWidth = [int]($inputImage.Width * $scale)
+              $drawHeight = [int]($inputImage.Height * $scale)
+              $x = [int](($width - $drawWidth) / 2)
+              $y = [int](($height - $drawHeight) / 2)
+
+              $graphics.DrawImage(
+                $inputImage, $x, $y, $drawWidth, $drawHeight
+              )
+            }
+            else {
+              $scale = [Math]::Max($ratioX, $ratioY)
+              $drawWidth = [int]($inputImage.Width * $scale)
+              $drawHeight = [int]($inputImage.Height * $scale)
+              $x = [int](($width - $drawWidth) / 2)
+              $y = [int](($height - $drawHeight) / 2)
+
+              $graphics.DrawImage(
+                $inputImage, $x, $y, $drawWidth, $drawHeight
+              )
+            }
+
+            $output = "Assets/$name"
+
+            $bitmap.Save(
+              $output,
+              [System.Drawing.Imaging.ImageFormat]::Png
+            )
+
+            $graphics.Dispose()
+            $bitmap.Dispose()
+            $inputImage.Dispose()
+
+            Write-Host "Created $output"
+          }
+
+          Make-Image 44 44 "Square44x44Logo.png" $false
+          Make-Image 50 50 "StoreLogo.png" $false
+          Make-Image 150 150 "Square150x150Logo.png" $false
+          Make-Image 310 150 "Wide310x150Logo.png" $true
+          Make-Image 310 310 "Square310x310Logo.png" $false
+          Make-Image 620 300 "SplashScreen.png" $true
 
       - name: Build ARM
         shell: pwsh
@@ -37,7 +113,7 @@ jobs:
           $files = Get-ChildItem -Path . -Recurse -Filter *.appx |
             Where-Object { $_.FullName -notmatch '\\artifacts\\' }
 
-          if (-not $files) {
+          if (!$files) {
             throw "APPX package was not created"
           }
 
@@ -50,3 +126,4 @@ jobs:
         with:
           name: wiather-ARM
           path: artifacts/*.appx
+          
