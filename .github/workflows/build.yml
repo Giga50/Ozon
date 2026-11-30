@@ -7,13 +7,9 @@ on:
     branches:
       - main
 
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -22,228 +18,155 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Generate assets
+      - name: Generate logos
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing
 
-          function Resize-Image {
-            param($InputFile, $OutputFile, $Width, $Height)
+          $source = "Assets/Logo.png"
+          if (!(Test-Path $source)) {
+            throw "Assets/Logo.png not found"
+          }
 
-            $img = [System.Drawing.Image]::FromFile(
-              (Resolve-Path $InputFile)
+          $sizes = @{
+            "Logo150.png" = 150
+            "Logo44.png" = 44
+            "StoreLogo.png" = 50
+            "SplashScreen.png" = 620
+          }
+
+          foreach ($item in $sizes.GetEnumerator()) {
+            $image = [System.Drawing.Image]::FromFile(
+              (Resolve-Path $source)
             )
 
-            $bmp = New-Object System.Drawing.Bitmap($Width, $Height)
-            $graphics = [System.Drawing.Graphics]::FromImage($bmp)
-
-            $graphics.InterpolationMode = "HighQualityBicubic"
-            $graphics.SmoothingMode = "HighQuality"
-
-            $graphics.DrawImage($img, 0, 0, $Width, $Height)
-
-            $bmp.Save(
-              (Join-Path $PWD $OutputFile),
-              [System.Drawing.Imaging.ImageFormat]::Png
+            $bitmap = New-Object System.Drawing.Bitmap(
+              $item.Value, $item.Value
             )
+
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            $graphics.DrawImage($image, 0, 0, $item.Value, $item.Value)
+
+            $bitmap.Save($item.Key, [System.Drawing.Imaging.ImageFormat]::Png)
 
             $graphics.Dispose()
-            $bmp.Dispose()
-            $img.Dispose()
-
-            Write-Host "Generated: $OutputFile"
+            $bitmap.Dispose()
+            $image.Dispose()
           }
-
-          Resize-Image "Assets/Logo.png" "Assets/Logo150.png" 150 150
-          Resize-Image "Assets/Logo.png" "Assets/Logo44.png" 44 44
-          Resize-Image "Assets/Logo.png" "Assets/StoreLogo.png" 50 50
-          Resize-Image "Assets/Logo.png" "Assets/SplashScreen.png" 620 300
-
-      - name: Create signing certificate
-        shell: pwsh
-        run: |
-          [xml]$manifest = Get-Content "Package.appxmanifest"
-          $publisher = $manifest.Package.Identity.Publisher
-
-          if (!$publisher) {
-            throw "Publisher missing from manifest"
-          }
-
-          New-Item -ItemType Directory -Force signing | Out-Null
-          New-Item -ItemType Directory -Force artifacts | Out-Null
-
-          $password = ConvertTo-SecureString `
-            "OzonBuild2026!" `
-            -AsPlainText `
-            -Force
-
-          $cert = New-SelfSignedCertificate `
-            -Subject $publisher `
-            -CertStoreLocation "Cert:\CurrentUser\My" `
-            -Type CodeSigningCert `
-            -KeyAlgorithm RSA `
-            -KeyLength 2048 `
-            -HashAlgorithm SHA256 `
-            -KeyExportPolicy Exportable `
-            -NotAfter (Get-Date).AddYears(5)
-
-          Export-PfxCertificate `
-            -Cert $cert `
-            -FilePath "$env:GITHUB_WORKSPACE\signing\Ozon.pfx" `
-            -Password $password
-
-          Export-Certificate `
-            -Cert $cert `
-            -FilePath "$env:GITHUB_WORKSPACE\artifacts\Ozon.cer"
-
-          Write-Host "Certificate created"
-          Write-Host "Publisher: $publisher"
 
       - name: Build ARM APPX
         shell: pwsh
         run: |
-          $output = "$env:GITHUB_WORKSPACE\artifacts\"
-
           msbuild Ozon/Ozon.csproj `
             /restore `
             /p:Configuration=Release `
             /p:Platform=ARM `
-            /p:AppxPackage=true `
-            /p:AppxBundle=Never `
-            /p:UapAppxPackageBuildMode=SideloadOnly `
             /p:AppxPackageSigningEnabled=false `
-            "/p:AppxPackageDir=$output"
+            /p:UapAppxPackageBuildMode=StoreUpload
 
           if ($LASTEXITCODE -ne 0) {
-            throw "ARM build failed"
+            throw "Build failed"
           }
-
-          Write-Host "Build completed"
 
       - name: Collect APPX packages
         shell: pwsh
         run: |
-          $root = "$env:GITHUB_WORKSPACE"
-          $out = "$root\artifacts"
+          New-Item -ItemType Directory -Force artifacts | Out-Null
 
-          $packages = @(
-            Get-ChildItem $out -Filter "*.appx" -File
-          )
-
-          if ($packages.Count -eq 0) {
-            $packages = @(
-              Get-ChildItem "$root\Ozon" `
-                -Filter "*.appx" `
-                -Recurse `
-                -File
-            )
-
-            foreach ($package in $packages) {
-              Copy-Item $package.FullName $out -Force
+          $packages = Get-ChildItem -Path . -Recurse -File |
+            Where-Object {
+              $_.Extension -eq ".appx" -and
+              $_.FullName -notlike "*\artifacts\*"
             }
+
+          foreach ($package in $packages) {
+            Copy-Item $package.FullName artifacts/
           }
 
-          $packages = @(
-            Get-ChildItem $out -Filter "*.appx" -File
-          )
-
-          if ($packages.Count -eq 0) {
+          if (!(Get-ChildItem artifacts -Filter "*.appx")) {
             throw "No APPX packages found"
           }
 
-          Write-Host "Found packages:"
+          Get-ChildItem artifacts
 
-          foreach ($package in $packages) {
-            Write-Host "$($package.Name), $($package.Length) bytes"
-          }
-
-          $ozon = @(
-            $packages | Where-Object {
-              $_.Name -like "Ozon_*.appx"
-            }
-          )
-
-          if ($ozon.Count -eq 0) {
-            throw "Ozon application APPX not found"
-          }
-
-          if ($ozon.Count -gt 1) {
-            throw "More than one Ozon APPX found"
-          }
-
-          Write-Host "Main application: $($ozon[0].Name)"
-
-      - name: Sign only Ozon APPX
+      - name: Sign Ozon only
         shell: pwsh
-        timeout-minutes: 5
         run: |
-          $root = "$env:GITHUB_WORKSPACE"
-          $out = "$root\artifacts"
-
-          $pfx = "$root\signing\Ozon.pfx"
-          $password = "OzonBuild2026!"
-
-          $packages = @(
-            Get-ChildItem $out -Filter "Ozon_*.appx" -File
-          )
-
-          if ($packages.Count -ne 1) {
-            throw "Expected exactly one Ozon APPX"
-          }
-
-          $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
-
-          $versions = Get-ChildItem $sdk -Directory |
-            Sort-Object Name -Descending
-
-          $signTool = $null
-
-          foreach ($version in $versions) {
-            $candidate = Join-Path $version.FullName "x64\signtool.exe"
-
-            if (Test-Path $candidate) {
-              $signTool = $candidate
-              break
-            }
-          }
+          $signTool = Get-ChildItem `
+            "C:\Program Files (x86)\Windows Kits\10\bin" `
+            -Filter signtool.exe `
+            -Recurse |
+            Where-Object { $_.FullName -like "*\x64\signtool.exe" } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
 
           if (!$signTool) {
             throw "SignTool not found"
           }
 
-          Write-Host "SignTool: $signTool"
+          $password = "OzonBuild2026!"
+          $certDir = "signing"
+          New-Item -ItemType Directory -Force $certDir | Out-Null
 
-          foreach ($package in $packages) {
-            Write-Host "Signing only: $($package.Name)"
+          $manifest = Get-Content "Package.appxmanifest" -Raw
+          $publisher = [regex]::Match(
+            $manifest, 'Publisher="([^"]+)"'
+          ).Groups[1].Value
 
-            & $signTool sign `
+          if (!$publisher) {
+            throw "Publisher not found"
+          }
+
+          $cert = New-SelfSignedCertificate `
+            -Type Custom `
+            -Subject $publisher `
+            -KeyUsage DigitalSignature `
+            -FriendlyName "Giga50 Ozon" `
+            -CertStoreLocation "Cert:\CurrentUser\My" `
+            -TextExtension @(
+              "2.5.29.37={text}1.3.6.1.5.5.7.3.3"
+            )
+
+          $pfxPath = "$certDir/Ozon.pfx"
+
+          $securePassword = ConvertTo-SecureString `
+            $password -AsPlainText -Force
+
+          Export-PfxCertificate `
+            -Cert $cert `
+            -FilePath $pfxPath `
+            -Password $securePassword | Out-Null
+
+          $cerPath = "artifacts/Ozon.cer"
+
+          Export-Certificate `
+            -Cert $cert `
+            -FilePath $cerPath | Out-Null
+
+          $app = Get-ChildItem artifacts -Filter "Ozon_*.appx"
+
+          if (!$app) {
+            throw "Ozon APPX not found"
+          }
+
+          foreach ($package in $app) {
+            & $signTool.FullName sign `
               /fd SHA256 `
-              /f $pfx `
+              /f $pfxPath `
               /p $password `
               $package.FullName
 
             if ($LASTEXITCODE -ne 0) {
-              throw "Ozon signing failed"
+              throw "Signing failed: $($package.Name)"
             }
 
-            Write-Host "OZON SIGNED SUCCESSFULLY"
+            Write-Host "SIGNED: $($package.Name)"
           }
 
-          Write-Host "Microsoft framework packages were not modified"
-
-      - name: List final packages
-        shell: pwsh
-        run: |
-          Get-ChildItem artifacts -File |
-            ForEach-Object {
-              Write-Host "$($_.Name) ($($_.Length) bytes)"
-            }
-
-      - name: Upload Ozon ARM
+      - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
-          name: Ozon-ARM-Signed
+          name: Ozon-ARM
           path: artifacts/*
           if-no-files-found: error
-          retention-days: 14
           
