@@ -13,7 +13,12 @@
                            FontWeight="Bold"
                            Foreground="White"/>
 
-                <Grid ColumnDefinitions="*,Auto">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
                     <TextBox x:Name="CityBox"
                              PlaceholderText="Введи город"
                              Text="Курган"
@@ -57,11 +62,16 @@
                     </StackPanel>
                 </Border>
 
-                <Grid ColumnDefinitions="*,*"
-                      ColumnSpacing="12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
                     <Border Background="#20212A"
                             CornerRadius="14"
-                            Padding="16">
+                            Padding="16"
+                            Margin="0,0,6,0">
                         <StackPanel>
                             <TextBlock Text="Ощущается"
                                        Foreground="#AAAAAA"/>
@@ -75,7 +85,8 @@
                     <Border Grid.Column="1"
                             Background="#20212A"
                             CornerRadius="14"
-                            Padding="16">
+                            Padding="16"
+                            Margin="6,0,0,0">
                         <StackPanel>
                             <TextBlock Text="Влажность"
                                        Foreground="#AAAAAA"/>
@@ -94,7 +105,7 @@
                         <TextBlock Text="Ветер"
                                    Foreground="#AAAAAA"/>
                         <TextBlock x:Name="WindText"
-                                   Text="-- м/с"
+                                   Text="-- км/ч"
                                    Foreground="White"
                                    FontSize="24"/>
                     </StackPanel>
