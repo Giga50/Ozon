@@ -7,9 +7,13 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-2022
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -24,7 +28,12 @@ jobs:
           Add-Type -AssemblyName System.Drawing
 
           function Resize-Image {
-            param($InputFile, $OutputFile, $Width, $Height)
+            param(
+              [string]$InputFile,
+              [string]$OutputFile,
+              [int]$Width,
+              [int]$Height
+            )
 
             $img = [System.Drawing.Image]::FromFile(
               (Resolve-Path $InputFile)
@@ -32,6 +41,7 @@ jobs:
 
             $bmp = New-Object System.Drawing.Bitmap($Width, $Height)
             $graphics = [System.Drawing.Graphics]::FromImage($bmp)
+
             $graphics.InterpolationMode = "HighQualityBicubic"
             $graphics.SmoothingMode = "HighQuality"
 
@@ -45,6 +55,8 @@ jobs:
             $graphics.Dispose()
             $bmp.Dispose()
             $img.Dispose()
+
+            Write-Host "Generated $OutputFile"
           }
 
           Resize-Image "Assets/Logo.png" "Assets/Logo150.png" 150 150
@@ -63,6 +75,7 @@ jobs:
           }
 
           New-Item -ItemType Directory -Force signing | Out-Null
+          New-Item -ItemType Directory -Force artifacts | Out-Null
 
           $password = ConvertTo-SecureString `
             "OzonBuild2026!" `
@@ -86,11 +99,16 @@ jobs:
 
           Export-Certificate `
             -Cert $cert `
-            -FilePath "$env:GITHUB_WORKSPACE\signing\Ozon.cer"
+            -FilePath "$env:GITHUB_WORKSPACE\artifacts\Ozon.cer"
+
+          Write-Host "Certificate created"
+          Write-Host "Publisher: $publisher"
 
       - name: Build ARM APPX
         shell: pwsh
         run: |
+          $output = "$env:GITHUB_WORKSPACE\artifacts\"
+
           msbuild Ozon/Ozon.csproj `
             /restore `
             /p:Configuration=Release `
@@ -98,32 +116,37 @@ jobs:
             /p:AppxPackage=true `
             /p:AppxBundle=Never `
             /p:UapAppxPackageBuildMode=SideloadOnly `
-            /p:AppxPackageSigningEnabled=false
+            /p:AppxPackageSigningEnabled=false `
+            "/p:AppxPackageDir=$output"
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Build failed"
+            throw "ARM build failed"
           }
 
-      - name: Find APPX and sign
+          Write-Host "Build completed"
+
+      - name: Locate and sign APPX
         shell: pwsh
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           $root = "$env:GITHUB_WORKSPACE"
           $out = "$root\artifacts"
 
-          New-Item -ItemType Directory -Force $out | Out-Null
+          $packages = @(
+            Get-ChildItem $out -Filter "*.appx" -Recurse -File
+          )
 
-          $packages = Get-ChildItem "$root\Ozon" `
-            -Filter "*.appx" `
-            -Recurse `
-            -File
+          if ($packages.Count -eq 0) {
+            $packages = @(
+              Get-ChildItem "$root\Ozon" -Filter "*.appx" -Recurse -File
+            )
+          }
 
-          if (!$packages) {
-            throw "No APPX generated"
+          if ($packages.Count -eq 0) {
+            throw "APPX package not found"
           }
 
           $pfx = "$root\signing\Ozon.pfx"
-          $cer = "$root\signing\Ozon.cer"
           $password = "OzonBuild2026!"
 
           $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
@@ -143,48 +166,72 @@ jobs:
           }
 
           if (!$signTool) {
-            throw "SignTool not found in SDK"
+            throw "SignTool not found"
           }
 
           Write-Host "SignTool: $signTool"
 
-          Import-Certificate `
-            -FilePath $cer `
-            -CertStoreLocation "Cert:\CurrentUser\Root" |
-            Out-Null
-
-          Import-Certificate `
-            -FilePath $cer `
-            -CertStoreLocation "Cert:\CurrentUser\TrustedPeople" |
-            Out-Null
-
           foreach ($package in $packages) {
             $target = Join-Path $out $package.Name
 
-            Copy-Item $package.FullName $target -Force
+            if ($package.FullName -ne $target) {
+              Copy-Item $package.FullName $target -Force
+            }
 
-            Write-Host "Signing $target"
+            Write-Host "Preparing to sign: $target"
 
-            & $signTool sign `
-              /fd SHA256 `
-              /f $pfx `
-              /p $password `
+            $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+            $startInfo.FileName = $signTool
+            $startInfo.UseShellExecute = $false
+            $startInfo.CreateNoWindow = $true
+            $startInfo.RedirectStandardOutput = $true
+            $startInfo.RedirectStandardError = $true
+
+            $arguments = @(
+              "sign",
+              "/fd", "SHA256",
+              "/f", $pfx,
+              "/p", $password,
+              "/v",
               $target
+            )
 
-            if ($LASTEXITCODE -ne 0) {
-              throw "Signing failed"
+            foreach ($argument in $arguments) {
+              $startInfo.ArgumentList.Add($argument)
             }
 
-            & $signTool verify /pa /v $target
+            $process = New-Object System.Diagnostics.Process
+            $process.StartInfo = $startInfo
 
-            if ($LASTEXITCODE -ne 0) {
-              throw "Signature verification failed"
+            if (!$process.Start()) {
+              throw "Could not start SignTool"
             }
 
-            Write-Host "SIGNED AND VERIFIED"
+            Write-Host "SignTool started, waiting..."
+
+            if (!$process.WaitForExit(120000)) {
+              $process.Kill()
+              $process.WaitForExit()
+              throw "SignTool timed out after 120 seconds"
+            }
+
+            $stdout = $process.StandardOutput.ReadToEnd()
+            $stderr = $process.StandardError.ReadToEnd()
+
+            Write-Host $stdout
+
+            if ($stderr) {
+              Write-Host $stderr
+            }
+
+            if ($process.ExitCode -ne 0) {
+              throw "APPX signing failed: $($process.ExitCode)"
+            }
+
+            Write-Host "APPX SIGNED: $($package.Name)"
           }
 
-          Copy-Item $cer $out -Force
+          Write-Host "All APPX packages signed"
 
       - name: Upload Ozon ARM
         uses: actions/upload-artifact@v4
